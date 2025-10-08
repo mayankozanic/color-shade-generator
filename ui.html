@@ -1,0 +1,422 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>WCAG Shade Generator</title>
+  <style>
+    :root {
+      --plugin-width: 480px; 
+      --plugin-height: 510px;
+      --gap: 12px;
+      --swatch-height: 100px;
+      --color-primary: #18A0FB;
+      --color-success: #00BF63;
+      --color-text-dark: #222222;
+      --color-text-light: #666666;
+      --color-border: #E0E0E0;
+    }
+
+    html, body {
+      width: var(--plugin-width);
+      height: var(--plugin-height);
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: Inter, Arial, sans-serif;
+      background: #FFFFFF;
+      color: var(--color-text-dark);
+      box-sizing: border-box;
+    }
+
+    body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap);
+    }
+
+    h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--color-text-dark); }
+    label { font-size: 12px; font-weight: 500; color: var(--color-text-light); }
+
+    /* Controls Styling - Single row for all inputs and buttons */
+    .controls { 
+        display: flex; 
+        gap: 12px; 
+        align-items: flex-end; /* Align items to the bottom */
+        flex-wrap: wrap; 
+        padding-bottom: 8px;
+    }
+    input[type="text"], select { 
+        padding: 8px 10px; 
+        border: 1px solid var(--color-border); 
+        border-radius: 6px; 
+        font-family: Inter, sans-serif;
+        font-size: 13px;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+        transition: border-color 0.2s;
+    }
+    input[type="text"] { width: 100px; }
+    input[type="text"]:focus, select:focus { border-color: var(--color-primary); outline: none; }
+    
+    /* Button Styling */
+    button { 
+        padding: 8px 12px; 
+        border: none; 
+        border-radius: 6px; 
+        cursor: pointer; 
+        font-weight: 600; 
+        font-size: 13px;
+        transition: background-color 0.2s, box-shadow 0.2s;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+        /* Ensure buttons are the same height as inputs */
+        align-self: stretch;
+    }
+
+    #generate-btn { 
+        background: var(--color-primary); 
+        color: white; 
+        flex-grow: 1;
+    }
+    #generate-btn:hover { background: #148ae8; }
+
+    #create-styles-btn { 
+        background: var(--color-success); 
+        color: white; 
+        flex-grow: 1;
+    }
+    #create-styles-btn:hover { background: #00a852; }
+
+    /* Output Grid Styling */
+    .output-container {
+      flex-grow: 1;
+      overflow-y: auto;
+      padding-right: 4px; /* Space for scrollbar */
+    }
+
+    .shades-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: var(--gap);
+    }
+
+    .swatch {
+      height: var(--swatch-height);
+      padding: 8px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      color: inherit;
+      font-size: 11px;
+      transition: transform 0.1s;
+    }
+    .swatch:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+    }
+
+    /* Highlight for the Base Color */
+    .swatch.base-shade {
+        box-shadow: 0 0 0 3px var(--color-primary), 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    .swatch div {
+      line-height: 1.2;
+    }
+
+    .small { font-size: 10px; opacity: 0.9; }
+    .pass { color: var(--color-success); font-weight: 700; }
+    .fail { color: #DE2025; font-weight: 700; }
+    .error { color: #DE2025; padding: 12px; border: 1px solid #DE2025; background: #FFEEEE; border-radius: 6px; font-size: 13px; }
+
+  </style>
+</head>
+<body>
+
+   <div class="controls">
+    <label>Base Color (500): 
+        <input type="text" id="base" value="#18A0FB" placeholder="#HexCode" maxlength="7">
+    </label>
+    <label>WCAG Target:
+      <select id="target">
+        <option value="4.5">AA (4.5:1)</option>
+        <option value="3.0">AA Large (3:1)</option>
+        <option value="7.0">AAA (7:1)</option>
+      </select>
+    </label>
+    
+    <button id="generate-btn">Generate Shades</button>
+    <button id="create-styles-btn">Create Figma Styles</button>
+  </div>
+
+  <div class="output-container">
+    <div id="output" class="shades-grid">
+      </div>
+  </div>
+
+  <script>
+    const baseEl = document.getElementById('base');
+    const targetEl = document.getElementById('target');
+    const output = document.getElementById('output');
+    const generateBtn = document.getElementById('generate-btn');
+    const createBtn = document.getElementById('create-styles-btn');
+    // const closeBtn = document.getElementById('close-btn'); <-- REMOVED
+
+    let lastShades = [];
+
+    // ===============================================
+    // COLOR UTILITIES (RGB/HEX/HSL CONVERSIONS)
+    // ===============================================
+
+    function hexToRgb(hex) {
+      const shorthandRegex = /^#?([a-f\d])([a-f\d])([a-f\d])$/i;
+      hex = hex.replace(shorthandRegex, function(m, r, g, b) {
+        return r + r + g + g + b + b;
+      });
+      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      return result ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16)
+      } : null;
+    }
+
+    function rgbToHsl(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      let h, s, l = (max + min) / 2;
+
+      if (max === min) {
+        h = s = 0; // achromatic
+      } else {
+        const d = max - min;
+        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+        switch (max) {
+          case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+          case g: h = (b - r) / d + 2; break;
+          case b: h = (r - g) / d + 4; break;
+        }
+        h /= 6;
+      }
+      return [h * 360, s, l]; // H: 0-360, S: 0-1, L: 0-1
+    }
+
+    function hexToHsl(hex) {
+      const rgb = hexToRgb(hex);
+      if (!rgb) throw new Error('Invalid HEX color.');
+      return rgbToHsl(rgb.r, rgb.g, rgb.b);
+    }
+
+    function hue2rgb(p, q, t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+
+    function hslToHex(h, s, l) {
+      let r, g, b;
+      h /= 360; // Normalize H to 0-1
+
+      if (s === 0) {
+        r = g = b = l; // achromatic
+      } else {
+        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+        const p = 2 * l - q;
+        r = hue2rgb(p, q, h + 1 / 3);
+        g = hue2rgb(p, q, h);
+        b = hue2rgb(p, q, h - 1 / 3);
+      }
+
+      const toHex = (c) => {
+        const hex = Math.round(c * 255).toString(16);
+        return hex.length === 1 ? '0' + hex : hex;
+      };
+
+      return '#' + toHex(r) + toHex(g) + toHex(b);
+    }
+
+    // ===============================================
+    // WCAG UTILITIES
+    // ===============================================
+
+    function srgbToLin(c) {
+      c = c / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    function relativeLuminance(hex) {
+      const rgb = hexToRgb(hex);
+      if (!rgb) return 0;
+      const r = srgbToLin(rgb.r);
+      const g = srgbToLin(rgb.g);
+      const b = srgbToLin(rgb.b);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    function contrastRatio(hex1, hex2) {
+      const l1 = relativeLuminance(hex1);
+      const l2 = relativeLuminance(hex2);
+      const lighter = Math.max(l1, l2);
+      const darker = Math.min(l1, l2);
+      return (lighter + 0.05) / (darker + 0.05);
+    }
+
+    // ===============================================
+    // REFINED COLOR GENERATION LOGIC
+    // ===============================================
+
+    function generateFixedShades(hex) {
+      const [h, s, l] = hexToHsl(hex);
+      const shades = [];
+      const steps = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+
+      // 1. Lightness Curve (Custom for perceptual uniformity, 500 = base)
+      const LightnessTargets = {
+        50: 97, 
+        100: 92,
+        200: 82,
+        300: 70,
+        400: 55,
+        500: l * 100, // Use the actual lightness of the base color
+        600: 40,
+        700: 30,
+        800: 20,
+        900: 10,
+        950: 5, 
+      };
+
+      // 2. Saturation Curve (Chroma adjustment)
+      function adjustSaturationByLightness(baseL, targetL, baseS) {
+        const normalizedBaseL = baseL / 100;
+        const normalizedTargetL = targetL / 100;
+        const normalizedBaseS = baseS;
+
+        let newS = normalizedBaseS;
+
+        if (normalizedTargetL > normalizedBaseL) {
+          const lightBoostFactor = 1.3; 
+          const boost = (normalizedTargetL - normalizedBaseL) * lightBoostFactor;
+          newS += boost;
+        } else if (normalizedTargetL < normalizedBaseL) {
+          const darkBoostFactor = 0.6; 
+          const boost = (normalizedBaseL - normalizedTargetL) * darkBoostFactor;
+          newS += boost;
+        }
+
+        return Math.min(1, newS);
+      }
+
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        const targetL = LightnessTargets[step];
+
+        // 3. Apply Hue and Saturation adjustments
+        const targetS = adjustSaturationByLightness(l * 100, targetL, s);
+
+        const finalH = h;
+        const finalS = targetS;
+        const finalL = targetL / 100;
+
+        const newHex = hslToHex(finalH, finalS, finalL);
+
+        shades.push({
+          name: String(step),
+          hex: newHex,
+          isBase: step === 500
+        });
+      }
+
+      // Return the shades in the defined order (steps array order)
+      return shades;
+    }
+
+    // ===============================================
+    // UI RENDERING AND EVENTS
+    // ===============================================
+
+    function setError(message) {
+      output.innerHTML = `<div class="error">${message}</div>`;
+    }
+
+    function getTextColor(backgroundHex) {
+      return relativeLuminance(backgroundHex) > 0.179 ? '#000000' : '#FFFFFF';
+    }
+
+    function renderShades(shades, target) {
+      output.innerHTML = '';
+      const targetRatio = parseFloat(target);
+
+      for (const s of shades) {
+        const sw = document.createElement('div');
+        let classes = 'swatch';
+        if (s.isBase) {
+            classes += ' base-shade';
+        }
+        sw.className = classes;
+        sw.style.background = s.hex;
+
+        const textColor = getTextColor(s.hex);
+        const onWhite = contrastRatio(s.hex, '#FFFFFF');
+        const onBlack = contrastRatio(s.hex, '#000000');
+        const passWhite = onWhite >= targetRatio;
+        const passBlack = onBlack >= targetRatio;
+        
+        const passStyle = `color: ${textColor}; font-weight: 700;`;
+        const failStyle = `color: ${textColor}; font-weight: 700; opacity: 0.8;`;
+
+        sw.innerHTML = `
+          <div style="color: ${textColor}; font-weight:700">${s.name} — ${s.hex.toUpperCase()}</div>
+          <div style="color: ${textColor}" class="small">
+            vs white: ${onWhite.toFixed(2)} 
+            <span style="${passWhite ? passStyle : failStyle}">${passWhite ? 'PASS' : 'FAIL'}</span>
+          </div>
+          <div style="color: ${textColor}" class="small">
+            vs black: ${onBlack.toFixed(2)} 
+            <span style="${passBlack ? passStyle : failStyle}">${passBlack ? 'PASS' : 'FAIL'}</span>
+          </div>
+        `;
+        output.appendChild(sw);
+      }
+    }
+
+    generateBtn.onclick = () => {
+      try {
+        const baseHex = baseEl.value.trim();
+        if (!baseHex.match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i)) {
+          setError('Please enter a valid HEX color (e.g., #18A0FB).');
+          return;
+        }
+
+        const shades = generateFixedShades(baseHex);
+        lastShades = shades;
+        renderShades(shades, targetEl.value);
+
+      } catch (err) {
+        setError(`Error generating shades: ${err.message}`);
+        console.error(err);
+      }
+    };
+
+    createBtn.onclick = () => {
+      if (!lastShades.length) { setError('Generate shades first.'); return; }
+      
+      const baseName = baseEl.value.replace('#', '').toUpperCase();
+      const colors = lastShades.map(s => ({ 
+        hex: s.hex, 
+        name: `COLOR/${baseName}/${s.name}` 
+      }));
+      
+      parent.postMessage({ pluginMessage: { type: 'create-styles', colors } }, '*');
+    };
+    
+    // NOTE: closeBtn.onclick logic removed
+
+    // Initial generation on load
+    generateBtn.click();
+  </script>
+</body>
+</html>

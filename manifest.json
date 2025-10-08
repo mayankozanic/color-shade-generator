@@ -1,0 +1,8 @@
+{
+    "name": "WCAG Shade Generator",
+    "id": "com.yourname.wcag-shade-generator",
+    "api": "1.0.0",
+    "main": "code.js",
+    "ui": "ui.html",
+    "editorType": ["figma"]
+  }
